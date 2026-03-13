@@ -1,0 +1,10 @@
+{
+  "project_name": "coderanker",
+  "language": "python",
+  "llm_provider": "ollama",
+  "llm_model": "llama3",
+  "research_enabled": true,
+  "phases": ["foundations", "tools", "agents", "orchestrator", "cli", "tests"],
+  "current_phase": 1,
+  "created_at": "2026-03-13"
+}
