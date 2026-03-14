@@ -132,9 +132,20 @@ class SearchCodeTool(BaseTool):
         except subprocess.TimeoutExpired:
             raise TimeoutError("Search timed out after 30 seconds")
 
-        return self._parse_rg_output(raw, search_root, max_results)
+        if result.returncode not in (0, 1):
+            stderr = (result.stderr or "").strip()
+            msg = stderr or f"ripgrep failed with exit code {result.returncode}"
+            raise ValueError(msg)
 
-    def _parse_rg_output(self, raw: str, search_root: Path, max_results: int) -> dict:
+        return self._parse_rg_output(pattern, raw, search_root, max_results)
+
+    def _parse_rg_output(
+        self,
+        pattern: str,
+        raw: str,
+        search_root: Path,
+        max_results: int,
+    ) -> dict:
         matches: list[dict] = []
         current_file = None
         current_block: list[str] = []
@@ -143,9 +154,7 @@ class SearchCodeTool(BaseTool):
             if line == "--":
                 # separator between match blocks
                 if current_block and current_file:
-                    matches.append(
-                        {"file": current_file, "block": "\n".join(current_block)}
-                    )
+                    matches.append({"file": current_file, "block": "\n".join(current_block)})
                     current_block = []
                     current_file = None
                 continue
@@ -169,7 +178,7 @@ class SearchCodeTool(BaseTool):
 
         truncated = len(matches) >= max_results
         return {
-            "pattern": "",
+            "pattern": pattern,
             "matches": matches[:max_results],
             "count": len(matches),
             "truncated": truncated,
@@ -228,9 +237,7 @@ class SearchCodeTool(BaseTool):
             if len(matches) >= max_results:
                 break
             try:
-                lines = filepath.read_text(
-                    encoding="utf-8", errors="replace"
-                ).splitlines()
+                lines = filepath.read_text(encoding="utf-8", errors="replace").splitlines()
             except Exception:
                 continue
 

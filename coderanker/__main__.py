@@ -16,6 +16,7 @@ from coderanker.core.transitions import get_next_stages
 from coderanker.orchestrator.resume_manager import ResumeManager
 from coderanker.orchestrator.runtime import OrchestratorRuntime
 from coderanker.tools.registry import ToolRegistry
+from coderanker.workflow.policies.retry import RetryPolicy
 
 
 def _project_root_from_env() -> Path:
@@ -54,6 +55,10 @@ def _build_agent_registry(
     model: str,
     base_url: str,
     mock_agents: bool,
+    retry_max_retries: int,
+    retry_initial_delay: float,
+    retry_factor: float,
+    retry_max_delay: float,
 ):
     if mock_agents:
         return _CliNoopAgentRegistry(project_root)
@@ -64,7 +69,18 @@ def _build_agent_registry(
             f"Unsupported provider {provider!r}. Supported: ollama (or use --mock-agents)."
         )
 
-    llm = OllamaClient(LLMConfig(model=model, base_url=base_url))
+    llm = OllamaClient(
+        LLMConfig(
+            model=model,
+            base_url=base_url,
+            extra={
+                "retry_max_retries": retry_max_retries,
+                "retry_initial_delay": retry_initial_delay,
+                "retry_factor": retry_factor,
+                "retry_max_delay": retry_max_delay,
+            },
+        )
+    )
     if not llm.is_available():
         raise click.ClickException(
             f"Ollama is not reachable at {base_url}. Start Ollama or use --mock-agents."
@@ -133,7 +149,11 @@ def advance_cmd() -> None:
 @main.command("run")
 @click.option("--once", "run_once", is_flag=True, help="Run a single orchestrator cycle.")
 @click.option(
-    "--max-cycles", default=30, show_default=True, type=int, help="Max cycles for full run."
+    "--max-cycles",
+    default=30,
+    show_default=True,
+    type=click.IntRange(1),
+    help="Max cycles for full run.",
 )
 @click.option("--task", "task_description", default="", help="Task description passed to runtime.")
 @click.option("--provider", default="ollama", show_default=True, help="LLM provider name.")
@@ -146,6 +166,34 @@ def advance_cmd() -> None:
 )
 @click.option("--mock-agents", is_flag=True, help="Use local noop agents (no LLM calls).")
 @click.option("--resume", is_flag=True, help="Resume from latest checkpoint before running.")
+@click.option(
+    "--retry-max-retries",
+    default=1,
+    show_default=True,
+    type=click.IntRange(0),
+    help="Max runtime retries after failed agent stage execution.",
+)
+@click.option(
+    "--retry-initial-delay",
+    default=0.25,
+    show_default=True,
+    type=click.FloatRange(0.0),
+    help="Initial LLM transport retry delay in seconds.",
+)
+@click.option(
+    "--retry-factor",
+    default=2.0,
+    show_default=True,
+    type=click.FloatRange(1.0),
+    help="Exponential backoff multiplier for LLM transport retries.",
+)
+@click.option(
+    "--retry-max-delay",
+    default=2.0,
+    show_default=True,
+    type=click.FloatRange(0.0),
+    help="Maximum LLM transport retry delay in seconds.",
+)
 def run_cmd(
     run_once: bool,
     max_cycles: int,
@@ -155,6 +203,10 @@ def run_cmd(
     base_url: str,
     mock_agents: bool,
     resume: bool,
+    retry_max_retries: int,
+    retry_initial_delay: float,
+    retry_factor: float,
+    retry_max_delay: float,
 ) -> None:
     """Run orchestrator runtime using configured providers or noop mode."""
     project_root = _project_root_from_env()
@@ -164,12 +216,23 @@ def run_cmd(
         model=model,
         base_url=base_url,
         mock_agents=mock_agents,
+        retry_max_retries=retry_max_retries,
+        retry_initial_delay=retry_initial_delay,
+        retry_factor=retry_factor,
+        retry_max_delay=retry_max_delay,
     )
-    runtime = OrchestratorRuntime(project_root=project_root, agent_registry=registry)
+    runtime = OrchestratorRuntime(
+        project_root=project_root,
+        agent_registry=registry,
+        retry_policy=RetryPolicy(max_retries=retry_max_retries),
+    )
 
     if resume:
         sm = StateManager(project_root)
-        restored = ResumeManager(project_root).recover_state()
+        try:
+            restored = ResumeManager(project_root).recover_state()
+        except Exception as exc:  # noqa: BLE001
+            raise click.ClickException(f"Failed to read checkpoint for resume: {exc}")
         if restored is None:
             raise click.ClickException("No checkpoint found to resume from.")
         sm.save(restored)

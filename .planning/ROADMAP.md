@@ -1,6 +1,6 @@
 # CodeRanker — Roadmap
 
-## Phase 1 — Fondations & Outils (EN COURS)
+## Phase 1 — Fondations & Outils (TERMINEE)
 
 **Objectif** : Base solide, zéro logique d'agent, tout testable unitairement.
 
@@ -15,7 +15,7 @@ pyproject.toml  → Setup du projet
 
 ---
 
-## Phase 2 — Agents Spécialisés
+## Phase 2 — Agents Spécialisés (TERMINEE)
 
 **Objectif** : Implémenter les 7 agents avec leur boucle tool-call.
 
@@ -35,39 +35,35 @@ agents/summarizer.py    → Archive
 
 ---
 
-## Phase 3 — Orchestrateur
+## Phase 3 — Orchestrateur (TERMINEE)
 
 **Objectif** : Pipeline complet de handoff entre agents.
 
 ```
-agents/orchestrator/router.py         → Dispatch des agents
-agents/orchestrator/handoff.py        → Protocole de handoff
-agents/orchestrator/context_builder.py → Assemblage ContextBundle
-agents/orchestrator/resume_manager.py  → Reprise après crash
-memory/state_store.py                  → Wrapper STATE.json
-memory/session_store.py               → Sessions actives
-memory/handoff_log.py                 → Journal des handoffs
-memory/context_window.py              → Budget tokens LLM
-memory/checkpoints.py                 → Save/restore points
+orchestrator/router.py           → Dispatch stage -> agent
+orchestrator/handoff.py          → Protocole de handoff
+orchestrator/context_builder.py  → Assemblage ContextBundle
+orchestrator/resume_manager.py   → Reprise après crash
+orchestrator/runtime.py          → Boucle d'execution (run_once/run_until_terminal)
 ```
 
 ---
 
-## Phase 4 — CLI & Polish
+## Phase 4 — CLI & Polish (TERMINEE)
 
 **Objectif** : Interface utilisateur complète.
 
 ```
-cli/app.py              → Groupe de commandes Click
-cli/commands/           → 12 sous-commandes
-cli/render/             → Rich console, tables, timeline, diff
-workflow/stages/        → Logique par étape
-workflow/policies/      → Write/Command/Approval policies
+__main__.py             → Groupe de commandes Click (init/status/advance/run)
+orchestrator/runtime.py → Execution depuis CLI
+workflow/               → policies/retry implemente + integre
 ```
+
+**Etat courant** : commandes CLI principales stables (`init/status/advance/run/resume`) + options de retry CLI exposees.
 
 ---
 
-## Phase 5 — Tests & Production
+## Phase 5 — Tests & Production (TERMINEE)
 
 **Objectif** : Couverture de tests > 80%, robustesse production.
 
@@ -80,3 +76,9 @@ llm/retry.py            → Retry avec backoff exponentiel
 Logging structuré
 Documentation
 ```
+
+**Livre en phase 5** :
+- Hardening des tools sous-couverts (`run_tests`, `list_files`, `write_file`, `search_code`)
+- E2E supplementaires (resume, logs, checkpoints)
+- Retry LLM exponentiel (`coderanker/agents/llm/retry.py`) integre a OllamaClient
+- Suite de tests complete verte (241 tests)

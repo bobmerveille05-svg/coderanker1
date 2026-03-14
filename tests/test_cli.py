@@ -145,3 +145,91 @@ def test_run_resume_restores_state_then_runs(tmp_path: Path) -> None:
 
     updated = sm.load()
     assert updated.stage == Stage.BRIEFING
+
+
+def test_run_ollama_unavailable_errors(tmp_path: Path, monkeypatch) -> None:
+    sm = StateManager(tmp_path)
+    sm.init_project("demo")
+
+    from coderanker import __main__ as cli_main
+
+    monkeypatch.setattr(cli_main.OllamaClient, "is_available", lambda self: False)
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["run", "--once"],
+        env={"CODERANKER_PROJECT_ROOT": str(tmp_path)},
+    )
+    assert result.exit_code != 0
+    assert "ollama" in result.output.lower()
+
+
+def test_run_invalid_max_cycles_option(tmp_path: Path) -> None:
+    sm = StateManager(tmp_path)
+    sm.init_project("demo")
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["run", "--max-cycles", "0", "--mock-agents"],
+        env={"CODERANKER_PROJECT_ROOT": str(tmp_path)},
+    )
+    assert result.exit_code != 0
+    assert "max-cycles" in result.output.lower() or "invalid" in result.output.lower()
+
+
+def test_run_accepts_retry_options(tmp_path: Path) -> None:
+    sm = StateManager(tmp_path)
+    sm.init_project("demo")
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        [
+            "run",
+            "--once",
+            "--mock-agents",
+            "--retry-max-retries",
+            "2",
+            "--retry-initial-delay",
+            "0.1",
+            "--retry-factor",
+            "2.5",
+            "--retry-max-delay",
+            "1.5",
+        ],
+        env={"CODERANKER_PROJECT_ROOT": str(tmp_path)},
+    )
+    assert result.exit_code == 0
+
+
+def test_run_invalid_retry_factor_option(tmp_path: Path) -> None:
+    sm = StateManager(tmp_path)
+    sm.init_project("demo")
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["run", "--once", "--mock-agents", "--retry-factor", "0.5"],
+        env={"CODERANKER_PROJECT_ROOT": str(tmp_path)},
+    )
+    assert result.exit_code != 0
+    assert "retry-factor" in result.output.lower() or "invalid" in result.output.lower()
+
+
+def test_run_resume_corrupted_checkpoint_errors(tmp_path: Path) -> None:
+    sm = StateManager(tmp_path)
+    sm.init_project("demo")
+    sessions = tmp_path / "project_ai" / "memory" / "sessions"
+    sessions.mkdir(parents=True, exist_ok=True)
+    (sessions / "checkpoint_corrupt.json").write_text("{not-json", encoding="utf-8")
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["run", "--resume", "--once", "--mock-agents"],
+        env={"CODERANKER_PROJECT_ROOT": str(tmp_path)},
+    )
+    assert result.exit_code != 0
+    assert "checkpoint" in result.output.lower()

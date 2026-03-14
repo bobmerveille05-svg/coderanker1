@@ -9,6 +9,7 @@ from coderanker.contracts.messages import (
 )
 from coderanker.contracts.context_bundle import ContextBundle
 from coderanker.contracts.execution_events import ExecutionEvent, EventType
+from coderanker.contracts.agent_io import AgentInput, AgentOutput
 
 __all__ = [
     "ToolCall",
@@ -22,4 +23,6 @@ __all__ = [
     "ContextBundle",
     "ExecutionEvent",
     "EventType",
+    "AgentInput",
+    "AgentOutput",
 ]

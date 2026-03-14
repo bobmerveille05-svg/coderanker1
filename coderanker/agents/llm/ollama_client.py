@@ -8,6 +8,7 @@ import urllib.request
 from typing import Any
 
 from coderanker.agents.llm.client import LLMClient, LLMConfig, LLMMessage, LLMResponse
+from coderanker.agents.llm.retry import RetryConfig, retry_with_backoff
 from coderanker.core.errors import LLMConnectionError, LLMResponseError
 
 
@@ -130,6 +131,15 @@ class OllamaClient(LLMClient):
 
     # ── HTTP helpers ──────────────────────────────────────────────────
 
+    def _retry_config(self) -> RetryConfig:
+        extra = self.config.extra if isinstance(self.config.extra, dict) else {}
+        return RetryConfig(
+            max_retries=extra.get("retry_max_retries", 2),
+            initial_delay=extra.get("retry_initial_delay", 0.25),
+            factor=extra.get("retry_factor", 2.0),
+            max_delay=extra.get("retry_max_delay", 2.0),
+        )
+
     def _post(self, path: str, payload: dict) -> dict:
         url = self._base_url + path
         data = json.dumps(payload).encode("utf-8")
@@ -139,10 +149,18 @@ class OllamaClient(LLMClient):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
+
+        def _request() -> dict:
             with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
                 body = resp.read().decode("utf-8")
                 return json.loads(body)
+
+        try:
+            return retry_with_backoff(
+                _request,
+                self._retry_config(),
+                retry_on=(urllib.error.URLError, TimeoutError),
+            )
         except urllib.error.URLError as e:
             raise LLMConnectionError(
                 f"Cannot connect to Ollama at {self._base_url}: {e}",
@@ -154,9 +172,17 @@ class OllamaClient(LLMClient):
     def _get(self, path: str) -> dict:
         url = self._base_url + path
         req = urllib.request.Request(url, method="GET")
-        try:
+
+        def _request() -> dict:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return json.loads(resp.read().decode("utf-8"))
+
+        try:
+            return retry_with_backoff(
+                _request,
+                self._retry_config(),
+                retry_on=(urllib.error.URLError, TimeoutError),
+            )
         except urllib.error.URLError as e:
             raise LLMConnectionError(
                 f"Cannot connect to Ollama at {self._base_url}: {e}",

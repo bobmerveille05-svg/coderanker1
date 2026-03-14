@@ -281,6 +281,19 @@ class TestOllamaClientHTTP:
             with pytest.raises(LLMConnectionError):
                 client.chat([LLMMessage(role="user", content="hi")])
 
+    def test_chat_retries_transient_connection_error_then_succeeds(self, client: OllamaClient):
+        import urllib.error
+
+        raw = make_ollama_response(content="pong")
+        ok_resp = self._make_urlopen_mock(raw)
+
+        with patch("urllib.request.urlopen") as mock_open:
+            mock_open.side_effect = [urllib.error.URLError("temporary"), ok_resp]
+            resp = client.chat([LLMMessage(role="user", content="ping")])
+
+        assert resp.content == "pong"
+        assert mock_open.call_count == 2
+
     def test_build_payload_no_tools(self, client: OllamaClient):
         msgs = [LLMMessage(role="user", content="test")]
         payload = client._build_payload(msgs, tools=None)
